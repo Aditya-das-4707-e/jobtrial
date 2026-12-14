@@ -8,7 +8,7 @@ import {
 import JobCard from '../components/JobCard'
 import { useAuth } from '../context/AuthContext'
 import { searchJobs, suggestRoles } from '../lib/api'
-import { ROLE_TITLES, profileStamp } from '../lib/constants'
+import { LOCATION_OPTIONS, ROLE_TITLES, profileStamp } from '../lib/constants'
 
 export default function Search() {
   const { data, update, trackJob, addManualApplication, removeApplication } = useAuth()
@@ -153,6 +153,7 @@ export default function Search() {
   }, [result, source, sort, hiddenIds])
 
   const meta = result?.meta
+
   return (
     <>
       <div className="row" style={{ justifyContent: 'flex-end' }}>
@@ -282,18 +283,21 @@ export default function Search() {
             <span className="exp-scale"><span>0 yrs · Any</span><span>5</span><span>10</span><span>15+ yrs</span></span>
           </div>
           <div className="grid2">
-            <label className="field"><span className="field-label"><MapPin /> Your location</span><input value={prefs.location} onChange={(e) => set('location', e.target.value)} /></label>
+            <label className="field"><span className="field-label"><MapPin /> Your location</span>
+              <select value={prefs.location} onChange={(e) => set('location', e.target.value)}>
+                {LOCATION_OPTIONS.map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>
+            </label>
             <div className="field">
               <span className="field-label"><Filter /> Filters</span>
               <div className="stack" style={{ gap: '.45rem', paddingTop: '.3rem' }}>
                 <label className="check"><input type="checkbox" checked={prefs.remoteOnly} onChange={(e) => set('remoteOnly', e.target.checked)} /> Remote only</label>
-                <label className="check"><input type="checkbox" checked={prefs.openToMyRegion} onChange={(e) => set('openToMyRegion', e.target.checked)} /> Hide jobs restricted to other regions</label>
               </div>
             </div>
           </div>
           <div className="panel-foot" style={{ margin: '-.2rem -1.2rem -1.2rem' }}>
             <button className="btn primary" disabled={loading}>{loading ? <><Loader2 className="spin" /> Searching…</> : <><SearchIcon /> Search now</>}</button>
-            <span className="muted small">Live sources: Greenhouse &amp; Ashby company boards, Himalayas, RemoteOK, Remotive, Jobicy, Arbeitnow and WeWorkRemotely.</span>
+            <span className="muted small">Live sources: Greenhouse &amp; Ashby company boards, Himalayas, RemoteOK, Remotive, Jobicy and Arbeitnow.</span>
           </div>
         </form>
       </section>
@@ -334,7 +338,7 @@ export default function Search() {
           </section>
 
           {Object.keys(meta.errors).length > 0 && <div className="notice warn"><Info /> Some sources didn't respond: {Object.keys(meta.errors).join(', ')}. Results from the others are shown.</div>}
-          {meta.disabled.includes('adzuna') && <p className="muted small">Want India-based listings too? Add free Adzuna API keys on the backend (see README).</p>}
+
           {loading && <div className="notice"><Loader2 className="spin" /> Refreshing openings…</div>}
           {!loading && jobs.length === 0 && <div className="notice"><Info /> No jobs matched. Try a broader role, a wider experience range, or untick the region filter.</div>}
           <div className="stack">
