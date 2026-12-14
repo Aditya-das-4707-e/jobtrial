@@ -6,7 +6,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 # Backend: debug mode auto-generates a throwaway secret key.
-(cd "$ROOT/backend" && DJANGO_DEBUG=1 env/bin/python manage.py runserver 8000) > /tmp/jobtrail-backend.log 2>&1 &
+(cd "$ROOT/backend" && DJANGO_DEBUG=1 venv/bin/python manage.py runserver 8000) > /tmp/jobtrail-backend.log 2>&1 &
 BACK_PID=$!
 
 # Frontend: Vite on port 5173, proxying /api to the backend on :8000.

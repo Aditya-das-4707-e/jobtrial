@@ -27,7 +27,7 @@ cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 DJANGO_DEBUG=1 python manage.py test   # 63 tests
-DJANGO_DEBUG=1 python manage.py runserver 8000
+python manage.py runserver 8000     # local debug is enabled automatically
 
 # 2) frontend (Node 20.19+ / 22.12+), in a second terminal
 cd frontend
