@@ -187,22 +187,6 @@ def arbeitnow(q):
     ]
 
 
-def weworkremotely(q):
-    # defusedxml blocks entity-expansion / external-entity attacks in the feed.
-    root = SafeET.fromstring(_http_get("https://weworkremotely.com/remote-jobs.rss"))
-    out = []
-    for item in list(root.iter("item"))[:MAX_JOBS_PER_PROVIDER]:
-        raw_title = item.findtext("title") or ""
-        company, sep, title = raw_title.partition(": ")
-        if not sep:
-            company, title = "", raw_title
-        link = item.findtext("link") or ""
-        out.append(_job("weworkremotely", link.rsplit("/", 1)[-1], title, company, item.findtext("region") or "Worldwide",
-                        link, item.findtext("pubDate"), None, None, None, [item.findtext("category") or ""],
-                        item.findtext("description")))
-    return out
-
-
 # Public Greenhouse boards of real companies: exact openings with direct apply links.
 # Small boards include full descriptions for skill matching; large ones use metadata only.
 PREFILTER_STOP = {"engineer", "develop", "developer", "specialist", "manager", "lead",
@@ -361,7 +345,7 @@ def adzuna(q):
 
 PROVIDERS = {
     "remoteok": remoteok, "remotive": remotive, "jobicy": jobicy,
-    "arbeitnow": arbeitnow, "weworkremotely": weworkremotely,
+    "arbeitnow": arbeitnow,
     "greenhouse": greenhouse, "ashby": ashby, "himalayas": himalayas, "adzuna": adzuna,
 }
 

@@ -143,11 +143,17 @@ class MatchingTests(SimpleTestCase):
         self.assertEqual({j["title"] for j in out}, {"DevOps B", "DevOps C"})
 
     def test_region_restriction(self):
-        jobs = [job("DevOps US", location="USA Only"), job("DevOps World", location="Worldwide")]
+        jobs = [job("DevOps US", location="USA Only"),
+                job("DevOps World", location="Worldwide"),
+                job("DevOps India", location="India")]
         out = matching.rank(jobs, {}, {"role": "devops", "location": "India"})
+        self.assertEqual([j["title"] for j in out], ["DevOps India"])
+        out = matching.rank(jobs, {}, {"role": "devops", "location": "Worldwide"})
         self.assertEqual([j["title"] for j in out], ["DevOps World"])
+        out = matching.rank(jobs, {}, {"role": "devops"})
+        self.assertEqual([j["title"] for j in out], ["DevOps India", "DevOps World"])
         out = matching.rank(jobs, {}, {"role": "devops", "open_to_my_region": False})
-        self.assertEqual(len(out), 2)
+        self.assertEqual(len(out), 3)
 
     def test_dedupes(self):
         out = matching.rank([job("DevOps X"), job("DevOps X")], {}, {"role": "devops"})

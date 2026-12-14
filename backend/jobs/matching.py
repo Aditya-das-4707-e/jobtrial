@@ -134,9 +134,21 @@ def rank(jobs: list[dict], profile: dict, prefs: dict) -> list[dict]:
         remote = job["remote"] or "remote" in lower[:600]
         if remote_only and not remote:
             continue
-        restricted = region_restricted(job["location"], user_loc)
-        if restricted and open_region:
-            continue
+        restricted = False
+        if user_loc:
+            # A location was selected from the dropdown: keep only jobs whose
+            # location matches it (or worldwide jobs when "Worldwide" is chosen).
+            loc = str(job.get("location") or "")
+            if user_loc == "Worldwide":
+                ok = bool(re.search(r"worldwide|global|international|apac|asia", loc, re.I))
+            else:
+                ok = user_loc.lower() in loc.lower()
+            if not ok:
+                continue
+        else:
+            restricted = region_restricted(job["location"], user_loc)
+            if restricted and open_region:
+                continue
 
         req = required_years(text)
         if req and (min_exp is not None or max_exp is not None):
