@@ -350,24 +350,71 @@ PROVIDERS = {
 }
 
 
-def fetch_all(query: str):
-    """Run all providers concurrently. One failing source never breaks the search."""
-    query = str(query or "")[: settings.SEARCH_MAX_QUERY_CHARS]
-    jobs, errors, disabled = [], {}, []
-    with ThreadPoolExecutor(max_workers=len(PROVIDERS)) as pool:
-        futures = {pool.submit(fn, query): name for name, fn in PROVIDERS.items()}
+# Providers whose feed does not depend on the query: fetch them once per search,
+# no matter how many job titles the user asked for.
+QUERY_AGNOSTIC = {"remoteok", "arbeitnow", "himalayas"}
+
+
+def fetch_all(query):
+    """Run all providers concurrently. One failing source never breaks the search.
+
+    ``query`` may be a single title or a list of titles (the user can enter
+    several comma-separated roles). Query-dependent providers are called once
+    per title; query-agnostic feeds are fetched a single time. A provider is
+    only reported as failed/disabled when *every* call to it failed/was disabled.
+    """
+    if isinstance(query, (list, tuple)):
+        queries = [str(q or "").strip()[: settings.SEARCH_MAX_QUERY_CHARS] for q in query]
+    else:
+        queries = [str(query or "")[: settings.SEARCH_MAX_QUERY_CHARS]]
+    deduped = []
+    for q in queries:
+        if q not in deduped:
+            deduped.append(q)
+    queries = deduped or [""]
+    first = queries[0]
+
+    tasks = []  # (provider name, fn, query)
+    for name, fn in PROVIDERS.items():
+        if name in QUERY_AGNOSTIC:
+            tasks.append((name, fn, first))
+        else:
+            tasks.extend((name, fn, q) for q in queries)
+
+    jobs, attempts, succeeded, failures, disabled_hits = [], {}, {}, {}, {}
+    with ThreadPoolExecutor(max_workers=max(1, min(len(tasks), 16))) as pool:
+        futures = {pool.submit(fn, q): (name, q) for name, fn, q in tasks}
         for fut in as_completed(futures):
-            name = futures[fut]
+            name, _q = futures[fut]
+            attempts[name] = attempts.get(name, 0) + 1
             try:
                 jobs.extend(fut.result())
+                succeeded[name] = succeeded.get(name, 0) + 1
             except Disabled:
-                disabled.append(name)
+                disabled_hits[name] = disabled_hits.get(name, 0) + 1
             except Exception as exc:  # noqa: BLE001 - isolate provider failures
                 # Never echo raw exception text: requests/HTTPError messages can
                 # contain provider URLs and (for Adzuna) the API key in query params.
-                errors[name] = "unavailable"
+                failures[name] = failures.get(name, 0) + 1
                 log.warning("provider %s failed (%s)", name, type(exc).__name__)
-    return jobs, errors, disabled
+
+    errors, disabled = {}, []
+    for name in PROVIDERS:
+        if succeeded.get(name):
+            continue
+        if failures.get(name):
+            errors[name] = "unavailable"
+        elif disabled_hits.get(name, 0) >= attempts.get(name, 0) > 0:
+            disabled.append(name)
+
+    # The same opening can come back for several titles: keep one copy.
+    seen, unique = set(), []
+    for job in jobs:
+        if job.get("id") in seen:
+            continue
+        seen.add(job.get("id"))
+        unique.append(job)
+    return unique, errors, disabled
 
 
 

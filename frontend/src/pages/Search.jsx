@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowUpDown, Bookmark, BriefcaseBusiness, CheckCircle2, FileUp, Filter, Globe2,
+  ArrowUpDown, Bookmark, BriefcaseBusiness, CheckCircle2, FileUp, Filter,
   Info, Lightbulb, Loader2, MapPin, Plus, Radio, Search as SearchIcon,
   SlidersHorizontal, Sparkles, Target, TriangleAlert, X,
 } from 'lucide-react'
@@ -16,7 +16,6 @@ export default function Search() {
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [source, setSource] = useState('all')
   const [sort, setSort] = useState('match')
   const [roles, setRoles] = useState([])
   const [showAdd, setShowAdd] = useState(false)
@@ -30,24 +29,42 @@ export default function Search() {
   const set = (k, v) => setPrefs((p) => ({ ...p, [k]: v }))
   const trackedById = useMemo(() => Object.fromEntries(data.applications.filter((a) => a.jobId).map((a) => [a.jobId, a])), [data.applications])
 
+  // The desired-role field holds one or more titles separated by commas.
+  const parseRoles = (value) => {
+    const out = []
+    const seen = new Set()
+    for (const part of String(value || '').split(',')) {
+      const title = part.trim()
+      const key = title.toLowerCase()
+      if (title && !seen.has(key)) {
+        seen.add(key)
+        out.push(title)
+      }
+      if (out.length >= 5) break
+    }
+    return out
+  }
+  const targetRoles = parseRoles(prefs.role)
+
   // Live search: called on load and whenever preferences change (debounced below).
   const search = useCallback(async (usePrefs) => {
     const seq = ++searchSeq.current
     setError('')
     setLoading(true)
     update({ prefs: usePrefs })
+    const roleList = parseRoles(usePrefs.role)
     try {
       const result = await searchJobs({
         profile: { skills: data.profile?.skills || [], experience_years: data.profile?.experienceYears || 0 },
         prefs: {
-          role: usePrefs.role, min_exp: usePrefs.minExp, max_exp: usePrefs.maxExp,
+          role: roleList.join(', '), roles: roleList,
+          min_exp: usePrefs.minExp, max_exp: usePrefs.maxExp,
           location: usePrefs.location,
           remote_only: usePrefs.remoteOnly, open_to_my_region: usePrefs.openToMyRegion,
         },
       })
       if (searchSeq.current !== seq) return // a newer search superseded this one
       setResult(result)
-      setSource('all')
     } catch (err) {
       if (searchSeq.current === seq) setError(err.message)
     } finally {
@@ -147,10 +164,9 @@ export default function Search() {
 
   const jobs = useMemo(() => {
     let list = (result?.jobs || []).filter((j) => !hiddenIds.includes(j.id))
-    if (source !== 'all') list = list.filter((j) => j.source === source)
     if (sort === 'newest') list = [...list].sort((a, b) => (b.posted_at || '').localeCompare(a.posted_at || ''))
     return list
-  }, [result, source, sort, hiddenIds])
+  }, [result, sort, hiddenIds])
 
   const meta = result?.meta
 
@@ -161,7 +177,7 @@ export default function Search() {
       </div>
 
       <div className="kpi-grid">
-        <div className="kpi"><span className="kpi-icon"><Target /></span><div><div className="kpi-value kpi-text">{prefs.role || 'Any role'}</div><div className="kpi-label">Target role</div></div></div>
+        <div className="kpi"><span className="kpi-icon"><Target /></span><div><div className="kpi-value kpi-text">{targetRoles.length ? (targetRoles.length > 1 ? `${targetRoles[0]} +${targetRoles.length - 1} more` : targetRoles[0]) : 'Any role'}</div><div className="kpi-label">Target role{targetRoles.length > 1 ? 's' : ''}</div></div></div>
         <div className="kpi"><span className="kpi-icon green"><Sparkles /></span><div><div className="kpi-value">{data.profile?.skills?.length || 0}</div><div className="kpi-label">Skills used for matching</div></div></div>
         <div className="kpi"><span className="kpi-icon amber"><MapPin /></span><div><div className="kpi-value kpi-text">{prefs.remoteOnly ? 'Remote' : 'Any'}</div><div className="kpi-label">Work mode</div></div></div>
       </div>
@@ -248,7 +264,11 @@ export default function Search() {
           {loading && <Loader2 className="spin" size={18} />}
         </div>
         <form className="panel-body" onSubmit={(e) => { e.preventDefault(); search(prefs) }}>
-          <label className="field"><span className="field-label"><Target /> Desired job role</span><input value={prefs.role} onChange={(e) => setPrefs((p) => ({ ...p, role: e.target.value, roleManual: true }))} placeholder="e.g. Graphic Designer, DevOps Engineer" list="role-suggestions" /><datalist id="role-suggestions">{[...new Set([...roles, ...ROLE_TITLES, ...manualJobs.map((j) => j.title)])].map((r) => <option key={r} value={r} />)}</datalist></label>
+          <label className="field">
+            <span className="field-label"><Target /> Desired job role{targetRoles.length > 1 ? `s (${targetRoles.length})` : ''}</span>
+            <input value={prefs.role} onChange={(e) => setPrefs((p) => ({ ...p, role: e.target.value, roleManual: true }))} placeholder="e.g. Visual Designer, Graphic Designer, Web Designer" />
+            <span className="muted small">Type multiple job titles separated by commas — openings for every title will be searched and shown together (up to 5).</span>
+          </label>
           <div className="field">
             <span className="field-label"><BriefcaseBusiness /> Experience level</span>
             <div className="exp-row">
@@ -297,7 +317,6 @@ export default function Search() {
           </div>
           <div className="panel-foot" style={{ margin: '-.2rem -1.2rem -1.2rem' }}>
             <button className="btn primary" disabled={loading}>{loading ? <><Loader2 className="spin" /> Searching…</> : <><SearchIcon /> Search now</>}</button>
-            <span className="muted small">Live sources: Greenhouse &amp; Ashby company boards, Himalayas, RemoteOK, Remotive, Jobicy and Arbeitnow.</span>
           </div>
         </form>
       </section>
@@ -315,24 +334,11 @@ export default function Search() {
               </div>
               <span className="spacer" />
               <div className="row">
-                <label className="field-label"><Filter /> Source</label>
-                <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Filter by source" style={{ width: 'auto' }}>
-                  <option value="all">All sources</option>
-                  {Object.entries(meta.by_source).map(([s, n]) => <option key={s} value={s}>{s} ({n})</option>)}
-                </select>
                 <label className="field-label"><ArrowUpDown /> Sort</label>
                 <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort" style={{ width: 'auto' }}>
                   <option value="match">Best match</option>
                   <option value="newest">Newest</option>
                 </select>
-              </div>
-            </div>
-            <div className="panel-body">
-              <div className="chips">
-                <button className={`chip ${source === 'all' ? 'auto' : ''}`} onClick={() => setSource('all')}><Globe2 /> All · {meta.matched}</button>
-                {Object.entries(meta.by_source).map(([s, n]) => (
-                  <button key={s} className={`chip ${source === s ? 'auto' : ''}`} onClick={() => setSource(s)}>{s} · {n}</button>
-                ))}
               </div>
             </div>
           </section>

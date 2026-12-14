@@ -431,6 +431,28 @@ class ApiHardeningTests(SimpleTestCase):
         self.assertEqual(errors, {"bad": "unavailable"})
         self.assertEqual(disabled, [])
 
+    def test_fetch_all_multiple_queries_dedupes_and_skips_agnostic_repeats(self):
+        calls = {"remoteok": [], "remotive": []}
+
+        def remoteok(q):
+            calls["remoteok"].append(q)
+            return [job("DevOps Engineer")]
+
+        def remotive(q):
+            calls["remotive"].append(q)
+            return [job("DevOps Engineer"), job(f"{q} Role")]
+
+        fake = {"remoteok": remoteok, "remotive": remotive}
+        with patch.dict(providers.PROVIDERS, fake, clear=True):
+            jobs, errors, disabled = providers.fetch_all(["DevOps Engineer", "Data Analyst"])
+        # Query-agnostic feed fetched once; query-dependent feed once per title.
+        self.assertEqual(len(calls["remoteok"]), 1)
+        self.assertEqual(calls["remotive"], ["DevOps Engineer", "Data Analyst"])
+        titles = {j["title"] for j in jobs}
+        self.assertEqual(titles, {"DevOps Engineer", "DevOps Engineer Role", "Data Analyst Role"})
+        self.assertEqual(errors, {})
+        self.assertEqual(disabled, [])
+
     @override_settings(GOOGLE_CLIENT_ID="test-client-id")
     def test_google_auth_rejects_unverified_email(self):
         claims = {
@@ -524,6 +546,38 @@ class ApiTests(SimpleTestCase):
 
     def test_search_requires_input(self):
         r = self.client.post("/api/search/", data="{}", content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_search_multiple_comma_separated_roles(self):
+        pool = [job("Senior Visual Designer"), job("Graphic Designer"), job("Marketing Manager")]
+        seen = {}
+
+        def fake_fetch(queries):
+            seen["queries"] = queries
+            return (pool, {}, [])
+
+        with patch("jobs.providers.fetch_all", side_effect=fake_fetch):
+            r = self.client.post("/api/search/", data=json.dumps(
+                {"profile": {"skills": []},
+                 "prefs": {"role": "Visual Designer, Graphic Designer"}}),
+                content_type="application/json")
+        body = r.json()
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(seen["queries"], ["Visual Designer", "Graphic Designer"])
+        self.assertEqual(body["meta"]["queries"], ["Visual Designer", "Graphic Designer"])
+        titles = {j["title"] for j in body["jobs"]}
+        self.assertEqual(titles, {"Senior Visual Designer", "Graphic Designer"})
+
+    def test_search_roles_list_field_and_type_validation(self):
+        with patch("jobs.providers.fetch_all", return_value=([job("DevOps Engineer")], {}, [])):
+            r = self.client.post("/api/search/", data=json.dumps(
+                {"profile": {"skills": []}, "prefs": {"roles": ["devops"]}}),
+                content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["meta"]["queries"], ["devops"])
+        r = self.client.post("/api/search/", data=json.dumps(
+            {"profile": {"skills": []}, "prefs": {"roles": "devops"}}),
+            content_type="application/json")
         self.assertEqual(r.status_code, 400)
 
     def test_search_survives_provider_failure(self):

@@ -159,16 +159,33 @@ def search(request):
     prefs = as_dict(payload.get("prefs"), "prefs")
 
     role = as_str(prefs.get("role"), "role", settings.SEARCH_MAX_QUERY_CHARS)
+    listed_roles = (
+        as_list(prefs.get("roles"), "roles", 5, settings.SEARCH_MAX_QUERY_CHARS)
+        if prefs.get("roles") is not None else []
+    )
+    # The desired-role field accepts several comma-separated titles; the
+    # frontend also sends them as a clean list under "roles". Accept both,
+    # dedupe case-insensitively, and cap how many titles one search covers.
+    roles, seen_roles = [], set()
+    for candidate in [*listed_roles, *[p.strip() for p in role.split(",")]]:
+        key = candidate.lower()
+        if candidate and key not in seen_roles:
+            seen_roles.add(key)
+            roles.append(candidate)
+        if len(roles) >= 5:
+            break
     skills = as_list(
         profile.get("skills"), "skills", settings.SEARCH_MAX_SKILLS,
         settings.SEARCH_MAX_SKILL_CHARS,
     )
-    if not role and not skills:
+    if not roles and not skills:
         return _err("Enter a desired role, or add skills to your profile.")
-    query = role or " ".join(skills[:3])
+    search_roles = roles or [" ".join(skills[:3])]
+    query = ", ".join(search_roles)
 
     clean_prefs = {
-        "role": role,
+        "role": search_roles[0],
+        "roles": search_roles,
         "min_exp": as_number(prefs.get("min_exp"), "min_exp", 0, 50),
         "max_exp": as_number(prefs.get("max_exp"), "max_exp", 0, 50),
         "min_salary": as_number(
@@ -193,10 +210,19 @@ def search(request):
             clean_prefs["min_exp"],
         )
 
-    raw, errors, disabled = providers.fetch_all(query)
-    jobs = matching.rank(raw, {"skills": skills}, clean_prefs)[
-        : settings.SEARCH_MAX_RESULTS
-    ]
+    raw, errors, disabled = providers.fetch_all(search_roles)
+    # Rank against each title separately so an exact match for any one title
+    # scores fully, then merge (keeping the best score per opening).
+    ranked = []
+    for one_role in search_roles:
+        ranked.extend(matching.rank(raw, {"skills": skills}, {**clean_prefs, "role": one_role}))
+    best = {}
+    for job in ranked:
+        if job["id"] not in best or job["score"] > best[job["id"]]["score"]:
+            best[job["id"]] = job
+    jobs = sorted(
+        best.values(), key=lambda j: (j["score"], j["posted_at"] or ""), reverse=True
+    )[: settings.SEARCH_MAX_RESULTS]
     counts = {}
     for job in jobs:
         counts[job["source"]] = counts.get(job["source"], 0) + 1
@@ -204,6 +230,7 @@ def search(request):
         "jobs": jobs,
         "meta": {
             "query": query,
+            "queries": search_roles,
             "fetched": len(raw),
             "matched": len(jobs),
             "by_source": counts,
